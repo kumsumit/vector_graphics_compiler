@@ -421,7 +421,7 @@ packages:
     description:
       path: "."
       ref: HEAD
-      resolved-ref: e891e2d08fa4aefd48eb78edbbbdf6f136cf21a0
+      resolved-ref: "72f971455a1f3541059187039029b98d34245fdf"
       url: "https://github.com/kumsumit/vector_graphics.git"
     source: git
     version: "1.2.0"
