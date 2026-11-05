@@ -33,10 +33,15 @@ import 'tessellator.dart';
 import 'theme.dart';
 import 'visitor.dart';
 
+const String _svgNamespace = 'http://www.w3.org/2000/svg';
+const String _xlinkNamespace = 'http://www.w3.org/1999/xlink';
+
 final Set<String> _unhandledElements = <String>{'title', 'desc'};
 
-typedef _ParseFunc =
-    void Function(SvgParser parserState, bool warningsAsErrors);
+typedef _ParseFunc = void Function(
+  SvgParser parserState,
+  bool warningsAsErrors,
+);
 typedef _PathFunc = Path? Function(SvgParser parserState);
 
 final RegExp _whitespacePattern = RegExp(r'\s');
@@ -389,7 +394,7 @@ class _Elements {
         continue;
       }
       if (event is XmlStartElementEvent) {
-        final _PathFunc? pathFn = _svgPathFuncs[event.name];
+        final _PathFunc? pathFn = _svgPathFuncs[event.localName];
 
         if (pathFn != null) {
           final Path sourcePath = parserState.applyTransformIfNeeded(
@@ -407,7 +412,7 @@ class _Elements {
               parserState._currentAttributes,
             ),
           );
-        } else if (event.name == 'use') {
+        } else if (event.localName == 'use') {
           final String? xlinkHref = parserState._currentAttributes.href;
           pathNodes.add(
             DeferredNode(
@@ -507,9 +512,9 @@ class _Paths {
       percentageRef: diagRef,
     )!;
     final oval = Rect.fromCircle(cx, cy, r);
-    return PathBuilder(
-      parserState._currentAttributes.fillRule,
-    ).addOval(oval).toPath();
+    return PathBuilder(parserState._currentAttributes.fillRule)
+        .addOval(oval)
+        .toPath();
   }
 
   static Path path(SvgParser parserState) {
@@ -550,14 +555,14 @@ class _Paths {
         ryRaw,
         percentageRef: vh,
       )!;
-      return PathBuilder(
-        parserState._currentAttributes.fillRule,
-      ).addRRect(Rect.fromLTWH(x, y, w, h), rx, ry).toPath();
+      return PathBuilder(parserState._currentAttributes.fillRule)
+          .addRRect(Rect.fromLTWH(x, y, w, h), rx, ry)
+          .toPath();
     }
 
-    return PathBuilder(
-      parserState._currentAttributes.fillRule,
-    ).addRect(Rect.fromLTWH(x, y, w, h)).toPath();
+    return PathBuilder(parserState._currentAttributes.fillRule)
+        .addRect(Rect.fromLTWH(x, y, w, h))
+        .toPath();
   }
 
   static Path? polygon(SvgParser parserState) {
@@ -599,9 +604,9 @@ class _Paths {
     )!;
 
     final r = Rect.fromLTWH(cx - rx, cy - ry, rx * 2, ry * 2);
-    return PathBuilder(
-      parserState._currentAttributes.fillRule,
-    ).addOval(r).toPath();
+    return PathBuilder(parserState._currentAttributes.fillRule)
+        .addOval(r)
+        .toPath();
   }
 
   static Path line(SvgParser parserState) {
@@ -624,9 +629,10 @@ class _Paths {
       percentageRef: vh,
     )!;
 
-    return PathBuilder(
-      parserState._currentAttributes.fillRule,
-    ).moveTo(x1, y1).lineTo(x2, y2).toPath();
+    return PathBuilder(parserState._currentAttributes.fillRule)
+        .moveTo(x1, y1)
+        .lineTo(x2, y2)
+        .toPath();
   }
 }
 
@@ -659,7 +665,7 @@ class SvgParser {
     this._key,
     this._warningsAsErrors,
     this._colorMapper,
-  ) : _eventIterator = parseEvents(xml).iterator;
+  ) : _eventIterator = parseEvents(xml, withNamespace: true).iterator;
 
   /// The theme used when parsing SVG elements.
   final SvgTheme theme;
@@ -717,6 +723,16 @@ class SvgParser {
       final XmlEvent event = _eventIterator.current;
       var isSelfClosing = false;
       if (event is XmlStartElementEvent) {
+        // Accept namespace-free SVG fragments, but do not interpret foreign
+        // elements (or their children) as SVG merely because names match.
+        if (event.namespaceUri != _svgNamespace &&
+            (event.namespaceUri != null || event.namespacePrefix != null)) {
+          if (!event.isSelfClosing) {
+            depth += 1;
+            _discardSubtree();
+          }
+          continue;
+        }
         final Map<String, String> attributeMap = _createAttributeMap(
           event.attributes,
         );
@@ -809,7 +825,7 @@ class SvgParser {
         if (startElement(event)) {
           continue;
         }
-        final _ParseFunc? parseFunc = _svgElementParsers[event.name];
+        final _ParseFunc? parseFunc = _svgElementParsers[event.localName];
         if (parseFunc == null) {
           if (!event.isSelfClosing) {
             _discardSubtree();
@@ -921,13 +937,13 @@ class SvgParser {
 
   /// Appends a group to the collection.
   void addGroup(XmlStartElementEvent event, ParentNode drawable) {
-    _parentDrawables.addLast(_SvgGroupTuple(event.name, drawable));
+    _parentDrawables.addLast(_SvgGroupTuple(event.localName, drawable));
     checkForIri(drawable);
   }
 
   /// Updates the [VectorInstructions] with the current path and paint.
   bool addShape(XmlStartElementEvent event) {
-    final _PathFunc? pathFunc = _svgPathFuncs[event.name];
+    final _PathFunc? pathFunc = _svgPathFuncs[event.localName];
     if (pathFunc == null) {
       return false;
     }
@@ -954,7 +970,7 @@ class SvgParser {
   /// Potentially handles a starting element, if it was a singular shape or a
   /// `<defs>` element.
   bool startElement(XmlStartElementEvent event) {
-    if (event.name == 'defs') {
+    if (event.localName == 'defs') {
       if (!event.isSelfClosing) {
         addGroup(event, ParentNode(_currentAttributes));
         return true;
@@ -965,15 +981,15 @@ class SvgParser {
 
   /// Handles the end of an XML element.
   void endElement(XmlEndElementEvent event) {
-    while (event.name == _parentDrawables.last.name &&
+    while (event.localName == _parentDrawables.last.name &&
         _parentDrawables.last.drawable is ClipNode) {
       _parentDrawables.removeLast();
     }
-    if (event.name == _parentDrawables.last.name) {
+    if (event.localName == _parentDrawables.last.name) {
       _parentDrawables.removeLast();
     }
     _lastEndElementEvent = event;
-    if (event.name == 'text') {
+    if (event.localName == 'text') {
       // reset state.
       _lastTextEndedWithSpace = false;
     }
@@ -1516,6 +1532,25 @@ class SvgParser {
     final attributeMap = <String, String>{};
 
     for (final attribute in attributes) {
+      // SVG presentation attributes are unqualified. Only href is accepted
+      // from XLink; retain support for legacy undeclared xlink prefixes.
+      // Check prefixes for ordinary attributes: default namespaces do not
+      // apply to them, even when the event API attaches a namespace URI.
+      final bool isXlinkHref =
+          attribute.localName == 'href' &&
+          attribute.namespacePrefix != null &&
+          (attribute.namespaceUri == _xlinkNamespace ||
+              (attribute.namespaceUri == null &&
+                  attribute.namespacePrefix == 'xlink'));
+      if (attribute.name == 'xmlns' ||
+          attribute.namespacePrefix == 'xmlns' ||
+          (!isXlinkHref && attribute.namespacePrefix != null)) {
+        continue;
+      }
+      // SVG 2 href takes precedence over xlink:href, in either source order.
+      if (isXlinkHref && attributes.any((other) => other.name == 'href')) {
+        continue;
+      }
       final String value = attribute.value.trim();
       if (attribute.localName == 'style') {
         for (final String style in value.split(';')) {
@@ -1669,9 +1704,8 @@ class SvgParser {
     Color? currentColor,
   }) {
     final String? id = attributeMap['id'];
-    final double? opacity = parseDouble(
-      attributeMap['opacity'],
-    )?.clamp(0.0, 1.0);
+    final double? opacity = parseDouble(attributeMap['opacity'])
+        ?.clamp(0.0, 1.0);
     final Color? color =
         parseColor(attributeMap['color'], attributeName: 'color', id: id) ??
         currentColor;

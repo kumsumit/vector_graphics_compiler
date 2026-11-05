@@ -29,6 +29,74 @@ class _TestOpacityColorMapper implements ColorMapper {
 }
 
 void main() {
+  test('Prefixed SVG elements use resolved namespace names', () {
+    final instructions = parseWithoutOptimizers('''
+<s:svg xmlns:s="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
+  <s:defs><s:rect id="r" width="10" height="10"/></s:defs>
+  <s:g><s:use href="#r"/></s:g>
+  <s:text x="0" y="10">a<s:tspan>b</s:tspan>c</s:text>
+</s:svg>
+''');
+    expect(instructions.paths, hasLength(1));
+    final unprefixed = parseWithoutOptimizers(
+      '<svg viewBox="0 0 20 20"><text x="0" y="10">a<tspan>b</tspan>c</text></svg>',
+    );
+    expect(instructions.text, unprefixed.text);
+  });
+
+  test('Foreign namespaces cannot inject SVG elements or attributes', () {
+    final instructions = parseWithoutOptimizers('''
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:f="urn:foreign"
+     viewBox="0 0 20 20">
+  <f:rect width="10" height="10"/>
+  <f:g><rect width="10" height="10"/></f:g>
+  <g xmlns="urn:foreign"><rect width="10" height="10"/></g>
+  <rect width="10" height="10" fill="red" f:fill="blue"/>
+</svg>
+''');
+    final expected = parseWithoutOptimizers(
+      '<svg viewBox="0 0 20 20"><rect width="10" height="10" fill="red"/></svg>',
+    );
+    expect(instructions.paths, expected.paths);
+    expect(instructions.paints, expected.paints);
+  });
+
+  test('Namespace scopes are restored after foreign subtrees', () {
+    final instructions = parseWithoutOptimizers('''
+<s:svg xmlns:s="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
+  <s:g xmlns:s="urn:foreign"><s:rect width="10" height="10"/></s:g>
+  <s:rect xmlns:fill="urn:metadata" width="10" height="10" fill="red"/>
+  <g xmlns=""><rect width="5" height="5"/></g>
+</s:svg>
+''');
+    final expected = parseWithoutOptimizers(
+      '<svg viewBox="0 0 20 20"><rect width="10" height="10" fill="red"/>'
+      '<g><rect width="5" height="5"/></g></svg>',
+    );
+    expect(instructions.paths, expected.paths);
+    expect(instructions.paints, expected.paints);
+  });
+
+  for (final attributes in <String>[
+    'href="#r" link:href="#missing"',
+    'link:href="#missing" href="#r"',
+    'link:href="#r"',
+    'href="#r" f:href="#missing"',
+    'xlink:href="#r"',
+    'href="#r" xmlns:xlink="urn:foreign" xlink:href="#missing"',
+  ]) {
+    test('Namespace-aware href: $attributes', () {
+      final instructions = parseWithoutOptimizers('''
+<svg xmlns:link="http://www.w3.org/1999/xlink" xmlns:f="urn:foreign"
+     viewBox="0 0 20 20">
+  <defs><rect id="r" width="10" height="10"/></defs>
+  <use $attributes/>
+</svg>
+''');
+      expect(instructions.paths, hasLength(1));
+    });
+  }
+
   test('Reuse ID self-referentially', () {
     final VectorInstructions instructions = parseWithoutOptimizers('''
 <?xml version="1.0" encoding="UTF-8"?>

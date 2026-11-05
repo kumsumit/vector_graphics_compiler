@@ -1,5 +1,9 @@
 ## 1.2.0
 
+* Resolves SVG and XLink namespaces, ignores foreign XML elements and attributes,
+  and gives SVG 2 `href` precedence over `xlink:href`.
+* Updates the minimum Dart SDK to 3.13 for XML 7.1.0.
+
 * Adds support for percentage units in SVG shape attributes (rect, circle, ellipse, line).
 
 ## 1.1.20
